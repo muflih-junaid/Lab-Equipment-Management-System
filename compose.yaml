@@ -1,11 +1,12 @@
-services:
 
+services:
   frontend:
-    build: ./frontend
-    env_file:
-      - ./frontend/.env
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:5000/api
     ports:
-      - "5173:5173"
+      - "5173:80"
     depends_on:
       - backend
     restart: unless-stopped
@@ -31,19 +32,16 @@ services:
       MARIADB_DATABASE: ${DB_NAME}
       MARIADB_USER: ${DB_USER}
       MARIADB_PASSWORD: ${DB_PASSWORD}
-
     volumes:
       - mariadb_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
-
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
-
     restart: unless-stopped
 
 volumes:
