@@ -5,7 +5,7 @@ pipeline {
     }
 
     environment {
-        DOCKER_HOST = unix:///run/docker.sock
+        DOCKER_HOST = "unix:///run/docker.sock"
         PATH = "/home/user/.nvm/versions/node/v26.13.1/bin:${env.PATH}"
     }
 
