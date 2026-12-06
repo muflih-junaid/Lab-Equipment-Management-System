@@ -5,8 +5,10 @@ pipeline {
     }
 
     environment {
-        DOCKER_HOST = "unix:///run/docker.sock"
+        DOCKER_HOST = "unix:///run/user/1001/docker.sock"
         PATH = "/home/user/.nvm/versions/node/v26.13.1/bin:${env.PATH}"
+        FRONTEND_IMAGE = "muflihjunaid/lab-equipment-frontend"
+        BACKEND_IMAGE = "muflihjunaid/lab-equipment-backend"
     }
 
     options {
@@ -27,6 +29,22 @@ pipeline {
                 checkout scm
             }
         }
+// ==========================================
+// 2. GENERATE IMAGE VERSION
+// ==========================================
+
+stage('Generate Image Tag') {
+    steps {
+        script {
+            env.IMAGE_TAG = sh(
+                script: 'git rev-parse --short=12 HEAD',
+                returnStdout: true
+            ).trim()
+
+            echo "Docker image version: ${env.IMAGE_TAG}"
+        }
+    }
+}
 
         // ==========================================
         // 2. INJECT JENKINS SECRET FILES
@@ -76,7 +94,7 @@ pipeline {
                         npm run lint
 
                         echo "Building frontend..."
-                        npm run build
+                        VITE_API_URL=/api npm run build
                     '''
                 }
             }
@@ -124,51 +142,102 @@ pipeline {
         }
 
         // ==========================================
-        // 6. BUILD DOCKER IMAGES
-        // ==========================================
+// BUILD DOCKER IMAGES
+// ==========================================
 
-        stage('Build Docker Images') {
-            parallel {
+stage('Build Docker Images') {
+    parallel {
 
-                stage('Frontend Image') {
-                    steps {
-                        sh '''
-                            docker build \
-                                -t lab-equipment-frontend:ci \
-                                ./frontend
-                        '''
-                    }
-                }
-
-                stage('Backend Image') {
-                    steps {
-                        sh '''
-                            docker build \
-                                -t lab-equipment-backend:ci \
-                                ./backend
-                        '''
-                    }
-                }
+        stage('Frontend Image') {
+            steps {
+                sh '''
+                    docker build --pull \
+                        -t "$FRONTEND_IMAGE:$IMAGE_TAG" \
+                        ./frontend
+                '''
             }
         }
 
-        // ==========================================
-        // 7. FINAL VALIDATION
-        // ==========================================
-
-        stage('Final Validation') {
+        stage('Backend Image') {
             steps {
                 sh '''
-                    echo "Checking generated Docker images..."
-
-                    docker image inspect lab-equipment-frontend:ci
-                    docker image inspect lab-equipment-backend:ci
-
-                    echo "All CI validations passed."
+                    docker build --pull \
+                        -t "$BACKEND_IMAGE:$IMAGE_TAG" \
+                        ./backend
                 '''
             }
         }
     }
+}
+
+// ==========================================
+// PUSH IMAGES TO DOCKER HUB
+// ==========================================
+
+stage('Push Images to Docker Hub') {
+    steps {
+        withCredentials([
+            usernamePassword(
+                credentialsId: 'dockerhub-credentials',
+                usernameVariable: 'DOCKERHUB_USER',
+                passwordVariable: 'DOCKERHUB_TOKEN'
+            )
+        ]) {
+            sh '''
+                set +x
+
+                export DOCKER_CONFIG="$WORKSPACE/.docker"
+                mkdir -p "$DOCKER_CONFIG"
+
+                trap '
+                    docker logout >/dev/null 2>&1 || true
+                    rm -rf "$DOCKER_CONFIG"
+                ' EXIT
+
+                echo "Authenticating with Docker Hub..."
+
+                printf '%s' "$DOCKERHUB_TOKEN" | \
+                    docker login \
+                    --username "$DOCKERHUB_USER" \
+                    --password-stdin
+
+                echo "Pushing frontend image..."
+
+                docker push "$FRONTEND_IMAGE:$IMAGE_TAG"
+
+                echo "Pushing backend image..."
+
+                docker push "$BACKEND_IMAGE:$IMAGE_TAG"
+
+                echo "Docker Hub publishing completed."
+            '''
+        }
+    }
+}
+
+// ==========================================
+// FINAL VALIDATION
+// ==========================================
+
+stage('Final Validation') {
+    steps {
+        sh '''
+            echo "Checking generated Docker images..."
+
+            docker image inspect "$FRONTEND_IMAGE:$IMAGE_TAG"
+            docker image inspect "$BACKEND_IMAGE:$IMAGE_TAG"
+
+            echo "Verifying published image tags locally..."
+
+            echo "Frontend: $FRONTEND_IMAGE:$IMAGE_TAG"
+            echo "Backend: $BACKEND_IMAGE:$IMAGE_TAG"
+
+            echo "All CI validations passed."
+        '''
+    }
+}
+
+    } // End of stages
 
     // ==========================================
     // POST BUILD
@@ -177,6 +246,7 @@ pipeline {
     post {
         success {
             echo 'CI SUCCESS: All checks passed!'
+            echo "Published image version: ${env.IMAGE_TAG}"
         }
 
         failure {
