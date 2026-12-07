@@ -5,3 +5,20 @@ dist/
 !.env.example
 coverage/
 *.log
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+crash.*.log
+*.pem
+*.key
+.terraformrc
+terraform.rc
+*_override.tf
+*_override.tf.json
+override.tf
+override.tf.json
